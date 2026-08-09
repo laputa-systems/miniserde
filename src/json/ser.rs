@@ -39,6 +39,7 @@ struct Serializer<'a> {
 enum Layer<'a> {
     Seq(Box<dyn Seq + 'a>),
     Map(Box<dyn Map + 'a>),
+    SeqFn(crate::ser::SeqFn<'a>),
     MapFn(crate::ser::MapFn<'a>),
 }
 
@@ -76,6 +77,17 @@ fn to_string_impl(value: &dyn Serialize) -> String {
                 match unsafe { extend_lifetime!(seq.next() as Option<&dyn Serialize>) } {
                     Some(first) => {
                         serializer.stack.push(Layer::Seq(seq));
+                        fragment = first.begin();
+                        continue;
+                    }
+                    None => out.push(']'),
+                }
+            }
+            Fragment::SeqFn(mut seq) => {
+                out.push('[');
+                match seq.next() {
+                    Some(first) => {
+                        serializer.stack.push(Layer::SeqFn(seq));
                         fragment = first.begin();
                         continue;
                     }
@@ -125,6 +137,14 @@ fn to_string_impl(value: &dyn Serialize) -> String {
                         None => out.push(']'),
                     }
                 }
+                Some(Layer::SeqFn(seq)) => match seq.next() {
+                    Some(next) => {
+                        out.push(',');
+                        fragment = next.begin();
+                        break;
+                    }
+                    None => out.push(']'),
+                },
                 Some(Layer::Map(map)) => {
                     // invariant: `map` must outlive `next`
                     match unsafe {

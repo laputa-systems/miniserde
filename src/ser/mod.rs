@@ -110,17 +110,48 @@ pub enum Fragment<'a> {
     Seq(Box<dyn Seq + 'a>),
     Map(Box<dyn Map + 'a>),
     #[doc(hidden)]
+    SeqFn(SeqFn<'a>),
+    #[doc(hidden)]
     MapFn(MapFn<'a>),
+}
+
+#[doc(hidden)]
+pub struct SeqFn<'a> {
+    data: *const (),
+    next: unsafe fn(*const (), &'a (), usize) -> Option<&'a dyn Serialize>,
+    state: usize,
+    lifetime: &'a (),
+}
+
+impl<'a> SeqFn<'a> {
+    #[doc(hidden)]
+    pub unsafe fn new<T>(
+        data: &'a T,
+        next: unsafe fn(*const (), &'a (), usize) -> Option<&'a dyn Serialize>,
+    ) -> Self {
+        Self {
+            data: data as *const T as *const (),
+            next,
+            state: 0,
+            lifetime: &(),
+        }
+    }
+
+    pub(crate) fn next(&mut self) -> Option<&'a dyn Serialize> {
+        let state = self.state;
+        self.state += 1;
+        unsafe { (self.next)(self.data, self.lifetime, state) }
+    }
 }
 
 #[doc(hidden)]
 pub struct MapFn<'a> {
     data: *const (),
-    next: for<'b> unsafe fn(
+    next: unsafe fn(
         *const (),
-        &'b (),
+        &'a (),
         usize,
-    ) -> Option<(Cow<'b, str>, &'b dyn Serialize)>,
+    ) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
     state: usize,
     lifetime: &'a (),
 }
@@ -129,11 +160,11 @@ impl<'a> MapFn<'a> {
     #[doc(hidden)]
     pub unsafe fn new<T>(
         data: &'a T,
-        next: for<'b> unsafe fn(
+        next: unsafe fn(
             *const (),
-            &'b (),
+            &'a (),
             usize,
-        ) -> Option<(Cow<'b, str>, &'b dyn Serialize)>,
+        ) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
     ) -> Self {
         Self {
             data: data as *const T as *const (),

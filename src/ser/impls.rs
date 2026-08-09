@@ -1,5 +1,5 @@
 use crate::private;
-use crate::ser::{Fragment, Map, Seq, Serialize};
+use crate::ser::{Fragment, Map, Seq, SeqFn, Serialize};
 use alloc::borrow::{Cow, ToOwned};
 use alloc::boxed::Box;
 use alloc::collections::{btree_map, BTreeMap};
@@ -123,29 +123,25 @@ where
     B: Serialize,
 {
     fn begin(&self) -> Fragment {
-        struct TupleStream<'a> {
-            first: &'a dyn Serialize,
-            second: &'a dyn Serialize,
+        unsafe fn next<'a, A, B>(
+            data: *const (),
+            lifetime: &'a (),
             state: usize,
-        }
-
-        impl<'a> Seq for TupleStream<'a> {
-            fn next(&mut self) -> Option<&dyn Serialize> {
-                let state = self.state;
-                self.state += 1;
-                match state {
-                    0 => Some(self.first),
-                    1 => Some(self.second),
-                    _ => None,
-                }
+        ) -> Option<&'a dyn Serialize>
+        where
+            A: Serialize + 'a,
+            B: Serialize + 'a,
+        {
+            let data: &'a (A, B) = unsafe { &*(data as *const (A, B)) };
+            let _ = lifetime;
+            match state {
+                0 => Some(&data.0),
+                1 => Some(&data.1),
+                _ => None,
             }
         }
 
-        Fragment::Seq(Box::new(TupleStream {
-            first: &self.0,
-            second: &self.1,
-            state: 0,
-        }))
+        Fragment::SeqFn(unsafe { SeqFn::new(self, next::<A, B>) })
     }
 }
 
