@@ -1,8 +1,17 @@
 #![allow(clippy::struct_excessive_bools, clippy::struct_field_names)]
 
-use criterion::{criterion_group, criterion_main, Bencher, Criterion};
+//! Serialization benchmarks for representative Twitter JSON data.
+//!
+//! Run with `cargo bench --bench bench`. Rustybench reports both wall time and
+//! allocation metrics; keep the allocator configuration unchanged when
+//! comparing baselines.
+
 use miniserde::{Deserialize as MiniDeserialize, Serialize as MiniSerialize};
+use rustybench::{AllocProfiler, Bencher, black_box};
 use serde_derive::{Deserialize, Serialize};
+
+#[global_allocator]
+static ALLOC: AllocProfiler = AllocProfiler::system();
 
 fn input_json() -> String {
     std::fs::read_to_string("benches/twitter.json").unwrap()
@@ -13,44 +22,36 @@ fn input_struct() -> Twitter {
     serde_json::from_str(&j).unwrap()
 }
 
-fn bench_deserialize_miniserde(b: &mut Bencher) {
+#[rustybench::bench(name = "deserialize/miniserde")]
+fn deserialize_miniserde(b: Bencher) {
     let j = input_json();
-    b.iter(|| {
-        miniserde::json::from_str::<Twitter>(&j).unwrap();
+    b.bench_local(|| {
+        black_box(miniserde::json::from_str::<Twitter>(&j).unwrap());
     });
 }
 
-fn bench_deserialize_serdejson(b: &mut Bencher) {
+#[rustybench::bench(name = "deserialize/serde_json")]
+fn deserialize_serdejson(b: Bencher) {
     let j = input_json();
-    b.iter(|| {
-        serde_json::from_str::<Twitter>(&j).unwrap();
+    b.bench_local(|| {
+        black_box(serde_json::from_str::<Twitter>(&j).unwrap());
     });
 }
 
-fn bench_serialize_miniserde(b: &mut Bencher) {
+#[rustybench::bench(name = "serialize/miniserde")]
+fn serialize_miniserde(b: Bencher) {
     let s = input_struct();
-    b.iter(|| {
-        miniserde::json::to_string(&s);
+    b.bench_local(|| {
+        black_box(miniserde::json::to_string(&s));
     });
 }
 
-fn bench_serialize_serdejson(b: &mut Bencher) {
+#[rustybench::bench(name = "serialize/serde_json")]
+fn serialize_serdejson(b: Bencher) {
     let s = input_struct();
-    b.iter(|| {
-        serde_json::to_string(&s).unwrap();
+    b.bench_local(|| {
+        black_box(serde_json::to_string(&s).unwrap());
     });
-}
-
-fn bench(c: &mut Criterion) {
-    let mut group = c.benchmark_group("deserialize");
-    group.bench_function("miniserde", bench_deserialize_miniserde);
-    group.bench_function("serde_json", bench_deserialize_serdejson);
-    group.finish();
-
-    let mut group = c.benchmark_group("serialize");
-    group.bench_function("miniserde", bench_serialize_miniserde);
-    group.bench_function("serde_json", bench_serialize_serdejson);
-    group.finish();
 }
 
 #[derive(Serialize, MiniSerialize, Deserialize, MiniDeserialize)]
@@ -233,5 +234,6 @@ struct SearchMetadata {
     since_id_str: String,
 }
 
-criterion_group!(benches, bench);
-criterion_main!(benches);
+fn main() {
+    rustybench::main();
+}

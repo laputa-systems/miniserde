@@ -27,7 +27,7 @@ serde_json = "1.0"
 trybuild = { version = "1.0.108", features = ["diff"] }
 
 [target.'cfg(not(miri))'.dev-dependencies]
-criterion = { version = "0.8", default-features = false }
+rustybench = "0.1"
 
 [[bench]]
 name = "bench"
