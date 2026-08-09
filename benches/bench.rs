@@ -8,10 +8,13 @@
 
 use miniserde::{Deserialize as MiniDeserialize, Serialize as MiniSerialize};
 use rustybench::{AllocProfiler, Bencher, black_box};
+use rustybench::counter::BytesCount;
 use serde_derive::{Deserialize, Serialize};
 
 #[global_allocator]
 static ALLOC: AllocProfiler = AllocProfiler::system();
+
+const INPUT_BYTES: usize = include_bytes!("twitter.json").len();
 
 fn input_json() -> String {
     std::fs::read_to_string("benches/twitter.json").unwrap()
@@ -25,7 +28,7 @@ fn input_struct() -> Twitter {
 #[rustybench::bench(name = "deserialize/miniserde")]
 fn deserialize_miniserde(b: Bencher) {
     let j = input_json();
-    b.bench_local(|| {
+    b.counter(BytesCount::new(INPUT_BYTES)).bench_local(|| {
         black_box(miniserde::json::from_str::<Twitter>(&j).unwrap());
     });
 }
@@ -33,7 +36,7 @@ fn deserialize_miniserde(b: Bencher) {
 #[rustybench::bench(name = "deserialize/serde_json")]
 fn deserialize_serdejson(b: Bencher) {
     let j = input_json();
-    b.bench_local(|| {
+    b.counter(BytesCount::new(INPUT_BYTES)).bench_local(|| {
         black_box(serde_json::from_str::<Twitter>(&j).unwrap());
     });
 }
@@ -41,7 +44,7 @@ fn deserialize_serdejson(b: Bencher) {
 #[rustybench::bench(name = "serialize/miniserde")]
 fn serialize_miniserde(b: Bencher) {
     let s = input_struct();
-    b.bench_local(|| {
+    b.counter(BytesCount::new(INPUT_BYTES)).bench_local(|| {
         black_box(miniserde::json::to_string(&s));
     });
 }
@@ -49,7 +52,7 @@ fn serialize_miniserde(b: Bencher) {
 #[rustybench::bench(name = "serialize/serde_json")]
 fn serialize_serdejson(b: Bencher) {
     let s = input_struct();
-    b.bench_local(|| {
+    b.counter(BytesCount::new(INPUT_BYTES)).bench_local(|| {
         black_box(serde_json::to_string(&s).unwrap());
     });
 }
