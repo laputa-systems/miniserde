@@ -1,5 +1,5 @@
 use self::Event::*;
-use crate::de::{Deserialize, Map, Seq, Visitor};
+use crate::de::{Deserialize, Map, MapState, Seq, Visitor};
 use crate::error::{Error, Result};
 use crate::ptr::NonuniqueBox;
 use alloc::vec::Vec;
@@ -41,11 +41,16 @@ struct Deserializer<'a, 'b> {
     pos: usize,
     buffer: Vec<u8>,
     stack: Vec<(NonNull<dyn Visitor>, Layer<'b>)>,
+    arena: crate::de::Arena,
 }
 
 enum Layer<'a> {
     Seq(NonuniqueBox<dyn Seq + 'a>),
     Map(NonuniqueBox<dyn Map + 'a>),
+    MapRef {
+        ptr: NonNull<dyn Map + 'a>,
+        mark: crate::de::Mark,
+    },
 }
 
 impl<'a, 'b> Drop for Deserializer<'a, 'b> {
@@ -65,6 +70,7 @@ fn from_str_impl(j: &str, visitor: &mut dyn Visitor) -> Result<()> {
         pos: 0,
         buffer: Vec::new(),
         stack: Vec::new(),
+        arena: crate::de::Arena::new(j.len()),
     };
 
     'outer: loop {
@@ -99,8 +105,11 @@ fn from_str_impl(j: &str, visitor: &mut dyn Visitor) -> Result<()> {
                 Some(Layer::Seq(NonuniqueBox::from(seq)))
             }
             MapStart => {
-                let map = visitor_mut.map()?;
-                Some(Layer::Map(NonuniqueBox::from(map)))
+                let mark = de.arena.mark();
+                match visitor_mut.map_in_place(&mut de.arena)? {
+                    MapState::Box(map) => Some(Layer::Map(NonuniqueBox::from(map))),
+                    MapState::Ref(map) => Some(Layer::MapRef { ptr: map, mark }),
+                }
             }
         };
 
@@ -131,6 +140,10 @@ fn from_str_impl(j: &str, visitor: &mut dyn Visitor) -> Result<()> {
                     match &mut layer {
                         Layer::Seq(seq) if close == b']' => seq.finish()?,
                         Layer::Map(map) if close == b'}' => map.finish()?,
+                        Layer::MapRef { ptr, mark } if close == b'}' => {
+                            unsafe { ptr.as_mut().finish()? };
+                            de.arena.rewind(*mark);
+                        }
                         _ => return Err(Error),
                     }
                     let Some(frame) = de.stack.pop() else {
@@ -172,6 +185,23 @@ fn from_str_impl(j: &str, visitor: &mut dyn Visitor) -> Result<()> {
                     _ => return Err(Error),
                 }
                 de.stack.push((outer, Layer::Map(map)));
+            }
+            Layer::MapRef { ptr, mark } => {
+                let mut ptr = ptr;
+                let map_ref = unsafe { ptr.as_mut() };
+                match de.parse_whitespace() {
+                    Some(b'"') => de.bump(),
+                    _ => return Err(Error),
+                }
+                let key = de.parse_str()?;
+                let entry = map_ref.key(key)?;
+                let next = NonNull::from(entry);
+                visitor = unsafe { extend_lifetime!(next as NonNull<dyn Visitor>) };
+                match de.parse_whitespace() {
+                    Some(b':') => de.bump(),
+                    _ => return Err(Error),
+                }
+                de.stack.push((outer, Layer::MapRef { ptr, mark }));
             }
         }
     }

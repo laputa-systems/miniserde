@@ -192,9 +192,15 @@
 //! ```
 
 mod impls;
+mod arena;
 
 use crate::error::{Error, Result};
 use alloc::boxed::Box;
+use core::ptr::NonNull;
+
+#[doc(hidden)]
+pub use arena::Arena;
+pub(crate) use arena::Mark;
 
 /// Trait for data structures that can be deserialized from a JSON string.
 ///
@@ -267,6 +273,23 @@ pub trait Visitor {
     fn map(&mut self) -> Result<Box<dyn Map + '_>> {
         Err(Error)
     }
+
+    #[doc(hidden)]
+    fn map_in_place<'a>(&'a mut self, _arena: &mut Arena) -> Result<MapState<'a>> {
+        self.map().map(MapState::Box)
+    }
+}
+
+#[doc(hidden)]
+pub enum MapState<'a> {
+    Box(Box<dyn Map + 'a>),
+    Ref(NonNull<dyn Map + 'a>),
+}
+
+#[doc(hidden)]
+pub enum SeqState<'a> {
+    Box(Box<dyn Seq + 'a>),
+    Ref(NonNull<dyn Seq + 'a>),
 }
 
 /// Trait that can hand out places to write sequence elements.

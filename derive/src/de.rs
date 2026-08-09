@@ -45,8 +45,6 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
         .map(attr::name_of_field)
         .collect::<Result<Vec<_>>>()?;
 
-    let wrapper_generics = bound::with_lifetime_bound(&input.generics, "'__a");
-    let (wrapper_impl_generics, wrapper_ty_generics, _) = wrapper_generics.split_for_impl();
     let bound = parse_quote!(miniserde::Deserialize);
     let bounded_where_clause = bound::where_clause_with_bound(&input.generics, bound);
     let private2 = private;
@@ -73,19 +71,34 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
                         #(
                             #fieldname: miniserde::Deserialize::default(),
                         )*
-                        __out: &mut self.__out,
+                        __out: &mut self.__out as *mut _,
                     }))
+                }
+
+                fn map_in_place<'__a>(
+                    &'__a mut self,
+                    __arena: &mut miniserde::#private::Arena,
+                ) -> miniserde::Result<miniserde::#private::MapState<'__a>> {
+                    let __state = __arena.alloc(__State {
+                        #(
+                            #fieldname: miniserde::Deserialize::default(),
+                        )*
+                        __out: &mut self.__out as *mut _,
+                    });
+                    miniserde::#private::Ok(miniserde::#private::MapState::Ref(
+                        miniserde::#private::ptr::NonNull::from(__state),
+                    ))
                 }
             }
 
-            struct __State #wrapper_impl_generics #where_clause {
+            struct __State #impl_generics #where_clause {
                 #(
                     #fieldname: miniserde::#private2::Option<#fieldty>,
                 )*
-                __out: &'__a mut miniserde::#private::Option<#ident #ty_generics>,
+                __out: *mut miniserde::#private::Option<#ident #ty_generics>,
             }
 
-            impl #wrapper_impl_generics miniserde::de::Map for __State #wrapper_ty_generics #bounded_where_clause {
+            impl #impl_generics miniserde::de::Map for __State #ty_generics #bounded_where_clause {
                 fn key(&mut self, __k: &miniserde::#private::str) -> miniserde::Result<&mut dyn miniserde::de::Visitor> {
                     match __k {
                         #(
@@ -99,11 +112,13 @@ pub fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenS
                     #(
                         let #fieldname = self.#fieldname.take().ok_or(miniserde::Error)?;
                     )*
-                    *self.__out = miniserde::#private::Some(#ident {
-                        #(
-                            #fieldname,
-                        )*
-                    });
+                    unsafe {
+                        *self.__out = miniserde::#private::Some(#ident {
+                            #(
+                                #fieldname,
+                            )*
+                        });
+                    }
                     miniserde::#private::Ok(())
                 }
             }
