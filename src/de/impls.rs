@@ -1,4 +1,4 @@
-use crate::de::{Deserialize, Map, Seq, SeqState, Visitor};
+use crate::de::{Deserialize, Map, MapState, Seq, SeqState, Visitor};
 use crate::error::{Error, Result};
 use crate::ignore::Ignore;
 use crate::ptr::NonuniqueBox;
@@ -228,6 +228,36 @@ where
                     map: ManuallyDrop::new(Deserialize::begin(ptr).map()?),
                 }))
             }
+
+            fn seq_in_place<'a>(
+                &'a mut self,
+                arena: &mut crate::de::Arena,
+            ) -> Result<SeqState<'a>> {
+                let mut value = NonuniqueBox::new(None);
+                let ptr = unsafe { extend_lifetime!(&mut *value as &mut Option<T>) };
+                let seq = Deserialize::begin(ptr).seq_in_place(arena)?;
+                let wrapper = arena.alloc(BoxSeqInPlace {
+                    out: &mut self.out as *mut _,
+                    value,
+                    seq,
+                });
+                Ok(SeqState::Ref(core::ptr::NonNull::from(wrapper)))
+            }
+
+            fn map_in_place<'a>(
+                &'a mut self,
+                arena: &mut crate::de::Arena,
+            ) -> Result<MapState<'a>> {
+                let mut value = NonuniqueBox::new(None);
+                let ptr = unsafe { extend_lifetime!(&mut *value as &mut Option<T>) };
+                let map = Deserialize::begin(ptr).map_in_place(arena)?;
+                let wrapper = arena.alloc(BoxMapInPlace {
+                    out: &mut self.out as *mut _,
+                    value,
+                    map,
+                });
+                Ok(MapState::Ref(core::ptr::NonNull::from(wrapper)))
+            }
         }
 
         struct BoxSeq<'a, T: 'a> {
@@ -254,7 +284,7 @@ where
             fn finish(&mut self) -> Result<()> {
                 self.seq.finish()?;
                 *self.seq = Box::new(Ignore);
-                *self.out = Some(Box::new(self.value.take().unwrap()));
+                *self.out = Some(Box::new(self.value.take()));
                 Ok(())
             }
         }
@@ -283,7 +313,65 @@ where
             fn finish(&mut self) -> Result<()> {
                 self.map.finish()?;
                 *self.map = Box::new(Ignore);
-                *self.out = Some(Box::new(self.value.take().unwrap()));
+                *self.out = Some(Box::new(self.value.take()));
+                Ok(())
+            }
+        }
+
+        struct BoxSeqInPlace<'a, T> {
+            out: *mut Option<Box<T>>,
+            value: NonuniqueBox<Option<T>>,
+            seq: SeqState<'a>,
+        }
+
+        impl<'a, T> Seq for BoxSeqInPlace<'a, T>
+        where
+            T: Deserialize,
+        {
+            fn element(&mut self) -> Result<&mut dyn Visitor> {
+                match &mut self.seq {
+                    SeqState::Box(seq) => seq.element(),
+                    SeqState::Ref(seq) => unsafe { seq.as_mut().element() },
+                }
+            }
+
+            fn finish(&mut self) -> Result<()> {
+                match &mut self.seq {
+                    SeqState::Box(seq) => seq.finish()?,
+                    SeqState::Ref(seq) => unsafe { seq.as_mut().finish()? },
+                }
+                unsafe {
+                    *self.out = Some(Box::new(self.value.take()));
+                }
+                Ok(())
+            }
+        }
+
+        struct BoxMapInPlace<'a, T> {
+            out: *mut Option<Box<T>>,
+            value: NonuniqueBox<Option<T>>,
+            map: MapState<'a>,
+        }
+
+        impl<'a, T> Map for BoxMapInPlace<'a, T>
+        where
+            T: Deserialize,
+        {
+            fn key(&mut self, key: &str) -> Result<&mut dyn Visitor> {
+                match &mut self.map {
+                    MapState::Box(map) => map.key(key),
+                    MapState::Ref(map) => unsafe { map.as_mut().key(key) },
+                }
+            }
+
+            fn finish(&mut self) -> Result<()> {
+                match &mut self.map {
+                    MapState::Box(map) => map.finish()?,
+                    MapState::Ref(map) => unsafe { map.as_mut().finish()? },
+                }
+                unsafe {
+                    *self.out = Some(Box::new(self.value.take()));
+                }
                 Ok(())
             }
         }
@@ -351,6 +439,14 @@ where
             fn map(&mut self) -> Result<Box<dyn Map + '_>> {
                 self.out = Some(None);
                 Deserialize::begin(self.out.as_mut().unwrap()).map()
+            }
+
+            fn map_in_place<'a>(
+                &'a mut self,
+                arena: &mut crate::de::Arena,
+            ) -> Result<MapState<'a>> {
+                self.out = Some(None);
+                Deserialize::begin(self.out.as_mut().unwrap()).map_in_place(arena)
             }
         }
 

@@ -20,6 +20,12 @@ impl<T> NonuniqueBox<T> {
     }
 }
 
+impl<T> NonuniqueBox<Option<T>> {
+    pub fn take(&mut self) -> T {
+        self.deref_mut().take().unwrap()
+    }
+}
+
 impl<T> From<Box<T>> for NonuniqueBox<T>
 where
     T: ?Sized,
