@@ -39,6 +39,7 @@ struct Serializer<'a> {
 enum Layer<'a> {
     Seq(Box<dyn Seq + 'a>),
     Map(Box<dyn Map + 'a>),
+    MapFn(crate::ser::MapFn<'a>),
 }
 
 impl<'a> Drop for Serializer<'a> {
@@ -96,6 +97,19 @@ fn to_string_impl(value: &dyn Serialize) -> String {
                     None => out.push('}'),
                 }
             }
+            Fragment::MapFn(mut map) => {
+                out.push('{');
+                match map.next() {
+                    Some((key, first)) => {
+                        escape_str(&key, &mut out);
+                        out.push(':');
+                        serializer.stack.push(Layer::MapFn(map));
+                        fragment = first.begin();
+                        continue;
+                    }
+                    None => out.push('}'),
+                }
+            }
         }
 
         loop {
@@ -126,6 +140,16 @@ fn to_string_impl(value: &dyn Serialize) -> String {
                         None => out.push('}'),
                     }
                 }
+                Some(Layer::MapFn(map)) => match map.next() {
+                    Some((key, next)) => {
+                        out.push(',');
+                        escape_str(&key, &mut out);
+                        out.push(':');
+                        fragment = next.begin();
+                        break;
+                    }
+                    None => out.push('}'),
+                },
                 None => return out,
             }
             serializer.stack.pop();

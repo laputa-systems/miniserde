@@ -109,6 +109,45 @@ pub enum Fragment<'a> {
     F64(f64),
     Seq(Box<dyn Seq + 'a>),
     Map(Box<dyn Map + 'a>),
+    #[doc(hidden)]
+    MapFn(MapFn<'a>),
+}
+
+#[doc(hidden)]
+pub struct MapFn<'a> {
+    data: *const (),
+    next: for<'b> unsafe fn(
+        *const (),
+        &'b (),
+        usize,
+    ) -> Option<(Cow<'b, str>, &'b dyn Serialize)>,
+    state: usize,
+    lifetime: &'a (),
+}
+
+impl<'a> MapFn<'a> {
+    #[doc(hidden)]
+    pub unsafe fn new<T>(
+        data: &'a T,
+        next: for<'b> unsafe fn(
+            *const (),
+            &'b (),
+            usize,
+        ) -> Option<(Cow<'b, str>, &'b dyn Serialize)>,
+    ) -> Self {
+        Self {
+            data: data as *const T as *const (),
+            next,
+            state: 0,
+            lifetime: &(),
+        }
+    }
+
+    pub(crate) fn next(&mut self) -> Option<(Cow<'a, str>, &'a dyn Serialize)> {
+        let state = self.state;
+        self.state += 1;
+        unsafe { (self.next)(self.data, self.lifetime, state) }
+    }
 }
 
 /// Trait for data structures that can be serialized to a JSON string.

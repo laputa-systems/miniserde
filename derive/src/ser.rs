@@ -35,7 +35,7 @@ fn try_expand(input: &DeriveInput) -> Result<TokenStream> {
 
 fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStream> {
     let ident = &input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let (impl_generics, ty_generics, _) = input.generics.split_for_impl();
 
     let fieldname = &fields.named.iter().map(|f| &f.ident).collect::<Vec<_>>();
     let fieldstr = fields
@@ -45,8 +45,6 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
         .collect::<Result<Vec<_>>>()?;
     let index = 0usize..;
 
-    let wrapper_generics = bound::with_lifetime_bound(&input.generics, "'__a");
-    let (wrapper_impl_generics, wrapper_ty_generics, _) = wrapper_generics.split_for_impl();
     let bound = parse_quote!(miniserde::Serialize);
     let bounded_where_clause = bound::where_clause_with_bound(&input.generics, bound);
     let private2 = private;
@@ -56,31 +54,32 @@ fn derive_struct(input: &DeriveInput, fields: &FieldsNamed) -> Result<TokenStrea
         const _: () = {
             impl #impl_generics miniserde::Serialize for #ident #ty_generics #bounded_where_clause {
                 fn begin(&self) -> miniserde::ser::Fragment {
-                    miniserde::ser::Fragment::Map(miniserde::#private::Box::new(__Map {
-                        data: self,
-                        state: 0,
-                    }))
+                    miniserde::ser::Fragment::MapFn(unsafe {
+                        miniserde::ser::MapFn::new(self, __next)
+                    })
                 }
             }
 
-            struct __Map #wrapper_impl_generics #where_clause {
-                data: &'__a #ident #ty_generics,
-                state: miniserde::#private::usize,
-            }
-
-            impl #wrapper_impl_generics miniserde::ser::Map for __Map #wrapper_ty_generics #bounded_where_clause {
-                fn next(&mut self) -> miniserde::#private::Option<(miniserde::#private::Cow<miniserde::#private::str>, &dyn miniserde::Serialize)> {
-                    let __state = self.state;
-                    self.state = __state + 1;
-                    match __state {
-                        #(
-                            #index => miniserde::#private2::Some((
-                                miniserde::#private2::Cow::Borrowed(#fieldstr),
-                                &self.data.#fieldname,
-                            )),
-                        )*
-                        _ => miniserde::#private::None,
-                    }
+            unsafe fn __next<'__a>(
+                __data: *const (),
+                __lifetime: &'__a (),
+                __state: miniserde::#private::usize,
+            ) -> miniserde::#private::Option<(
+                miniserde::#private::Cow<'__a, miniserde::#private::str>,
+                &'__a dyn miniserde::Serialize,
+            )> {
+                let __data: &'__a #ident #ty_generics = unsafe {
+                    &*(__data as *const #ident #ty_generics)
+                };
+                let _ = __lifetime;
+                match __state {
+                    #(
+                        #index => miniserde::#private2::Some((
+                            miniserde::#private2::Cow::Borrowed(#fieldstr),
+                            &__data.#fieldname,
+                        )),
+                    )*
+                    _ => miniserde::#private::None,
                 }
             }
         };
