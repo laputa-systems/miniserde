@@ -1,7 +1,6 @@
 use crate::de::{Deserialize, Seq, Visitor};
 use crate::error::Result;
 use crate::json::{drop, Value};
-use crate::private;
 use crate::ser::{Fragment, Serialize};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -106,7 +105,7 @@ impl Debug for Array {
 
 impl Serialize for Array {
     fn begin(&self) -> Fragment {
-        private::stream_slice(self)
+        Serialize::begin(self.inner.as_slice())
     }
 }
 

@@ -118,7 +118,8 @@ pub enum Fragment<'a> {
 #[doc(hidden)]
 pub struct SeqFn<'a> {
     data: *const (),
-    next: unsafe fn(*const (), &'a (), usize) -> Option<&'a dyn Serialize>,
+    metadata: usize,
+    next: unsafe fn(*const (), usize, &'a (), usize) -> Option<&'a dyn Serialize>,
     state: usize,
     lifetime: &'a (),
 }
@@ -127,10 +128,25 @@ impl<'a> SeqFn<'a> {
     #[doc(hidden)]
     pub unsafe fn new<T>(
         data: &'a T,
-        next: unsafe fn(*const (), &'a (), usize) -> Option<&'a dyn Serialize>,
+        next: unsafe fn(*const (), usize, &'a (), usize) -> Option<&'a dyn Serialize>,
     ) -> Self {
         Self {
             data: data as *const T as *const (),
+            metadata: 0,
+            next,
+            state: 0,
+            lifetime: &(),
+        }
+    }
+
+    #[doc(hidden)]
+    pub unsafe fn new_slice<T>(
+        data: &'a [T],
+        next: unsafe fn(*const (), usize, &'a (), usize) -> Option<&'a dyn Serialize>,
+    ) -> Self {
+        Self {
+            data: data.as_ptr().cast(),
+            metadata: data.len(),
             next,
             state: 0,
             lifetime: &(),
@@ -140,7 +156,7 @@ impl<'a> SeqFn<'a> {
     pub(crate) fn next(&mut self) -> Option<&'a dyn Serialize> {
         let state = self.state;
         self.state += 1;
-        unsafe { (self.next)(self.data, self.lifetime, state) }
+        unsafe { (self.next)(self.data, self.metadata, self.lifetime, state) }
     }
 }
 

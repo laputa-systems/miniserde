@@ -1,11 +1,10 @@
 use crate::private;
-use crate::ser::{Fragment, Map, Seq, SeqFn, Serialize};
+use crate::ser::{Fragment, Map, SeqFn, Serialize};
 use alloc::borrow::{Cow, ToOwned};
 use alloc::boxed::Box;
 use alloc::collections::{btree_map, BTreeMap};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::slice;
 use core::str;
 #[cfg(feature = "std")]
 use std::collections::{hash_map, HashMap};
@@ -125,6 +124,7 @@ where
     fn begin(&self) -> Fragment {
         unsafe fn next<'a, A, B>(
             data: *const (),
+            metadata: usize,
             lifetime: &'a (),
             state: usize,
         ) -> Option<&'a dyn Serialize>
@@ -133,6 +133,7 @@ where
             B: Serialize + 'a,
         {
             let data: &'a (A, B) = unsafe { &*(data as *const (A, B)) };
+            let _ = metadata;
             let _ = lifetime;
             match state {
                 0 => Some(&data.0),
@@ -150,7 +151,25 @@ where
     T: Serialize,
 {
     fn begin(&self) -> Fragment {
-        private::stream_slice(self)
+        unsafe fn next<'a, T>(
+            data: *const (),
+            len: usize,
+            lifetime: &'a (),
+            state: usize,
+        ) -> Option<&'a dyn Serialize>
+        where
+            T: Serialize + 'a,
+        {
+            let _ = lifetime;
+            if state < len {
+                let data = unsafe { &*((data as *const T).add(state)) };
+                Some(data)
+            } else {
+                None
+            }
+        }
+
+        Fragment::SeqFn(unsafe { SeqFn::new_slice(self, next::<T>) })
     }
 }
 
@@ -159,7 +178,8 @@ where
     T: Serialize,
 {
     fn begin(&self) -> Fragment {
-        private::stream_slice(self)
+        let slice: &[T] = self;
+        Serialize::begin(slice)
     }
 }
 
@@ -168,7 +188,8 @@ where
     T: Serialize,
 {
     fn begin(&self) -> Fragment {
-        private::stream_slice(self)
+        let slice: &[T] = self;
+        Serialize::begin(slice)
     }
 }
 
@@ -208,25 +229,6 @@ where
 }
 
 impl private {
-    pub fn stream_slice<T>(slice: &[T]) -> Fragment
-    where
-        T: Serialize,
-    {
-        struct SliceStream<'a, T: 'a>(slice::Iter<'a, T>);
-
-        impl<'a, T> Seq for SliceStream<'a, T>
-        where
-            T: Serialize,
-        {
-            fn next(&mut self) -> Option<&dyn Serialize> {
-                let element = self.0.next()?;
-                Some(element)
-            }
-        }
-
-        Fragment::Seq(Box::new(SliceStream(slice.iter())))
-    }
-
     pub fn stream_btree_map<K, V>(map: &BTreeMap<K, V>) -> Fragment
     where
         K: ToString,
