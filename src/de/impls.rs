@@ -1,4 +1,4 @@
-use crate::de::{Deserialize, Map, Seq, Visitor};
+use crate::de::{Deserialize, Map, Seq, SeqState, Visitor};
 use crate::error::{Error, Result};
 use crate::ignore::Ignore;
 use crate::ptr::NonuniqueBox;
@@ -343,6 +343,11 @@ where
                 Deserialize::begin(self.out.as_mut().unwrap()).seq()
             }
 
+            fn seq_in_place<'a>(&'a mut self, arena: &mut crate::de::Arena) -> Result<SeqState<'a>> {
+                self.out = Some(None);
+                Deserialize::begin(self.out.as_mut().unwrap()).seq_in_place(arena)
+            }
+
             fn map(&mut self) -> Result<Box<dyn Map + '_>> {
                 self.out = Some(None);
                 Deserialize::begin(self.out.as_mut().unwrap()).map()
@@ -368,18 +373,26 @@ where
         {
             fn seq(&mut self) -> Result<Box<dyn Seq + '_>> {
                 Ok(Box::new(TupleBuilder {
-                    out: &mut self.out,
+                    out: &mut self.out as *mut _,
                     tuple: (None, None),
                 }))
             }
+
+            fn seq_in_place<'a>(&'a mut self, arena: &mut crate::de::Arena) -> Result<SeqState<'a>> {
+                let builder = arena.alloc(TupleBuilder {
+                    out: &mut self.out as *mut _,
+                    tuple: (None, None),
+                });
+                Ok(SeqState::Ref(core::ptr::NonNull::from(builder)))
+            }
         }
 
-        struct TupleBuilder<'a, A: 'a, B: 'a> {
-            out: &'a mut Option<(A, B)>,
+        struct TupleBuilder<A, B> {
+            out: *mut Option<(A, B)>,
             tuple: (Option<A>, Option<B>),
         }
 
-        impl<'a, A, B> Seq for TupleBuilder<'a, A, B>
+        impl<A, B> Seq for TupleBuilder<A, B>
         where
             A: Deserialize,
             B: Deserialize,
@@ -396,7 +409,7 @@ where
 
             fn finish(&mut self) -> Result<()> {
                 if let (Some(a), Some(b)) = (self.tuple.0.take(), self.tuple.1.take()) {
-                    *self.out = Some((a, b));
+                    unsafe { *self.out = Some((a, b)); }
                     Ok(())
                 } else {
                     Err(Error)
@@ -421,20 +434,29 @@ where
         {
             fn seq(&mut self) -> Result<Box<dyn Seq + '_>> {
                 Ok(Box::new(VecBuilder {
-                    out: &mut self.out,
+                    out: &mut self.out as *mut _,
                     vec: Vec::new(),
                     element: None,
                 }))
             }
+
+            fn seq_in_place<'a>(&'a mut self, arena: &mut crate::de::Arena) -> Result<SeqState<'a>> {
+                let builder = arena.alloc(VecBuilder {
+                    out: &mut self.out as *mut _,
+                    vec: Vec::new(),
+                    element: None,
+                });
+                Ok(SeqState::Ref(core::ptr::NonNull::from(builder)))
+            }
         }
 
-        struct VecBuilder<'a, T: 'a> {
-            out: &'a mut Option<Vec<T>>,
+        struct VecBuilder<T> {
+            out: *mut Option<Vec<T>>,
             vec: Vec<T>,
             element: Option<T>,
         }
 
-        impl<'a, T> VecBuilder<'a, T> {
+        impl<T> VecBuilder<T> {
             fn shift(&mut self) {
                 if let Some(e) = self.element.take() {
                     self.vec.push(e);
@@ -442,7 +464,7 @@ where
             }
         }
 
-        impl<'a, T> Seq for VecBuilder<'a, T>
+        impl<T> Seq for VecBuilder<T>
         where
             T: Deserialize,
         {
@@ -453,7 +475,7 @@ where
 
             fn finish(&mut self) -> Result<()> {
                 self.shift();
-                *self.out = Some(mem::take(&mut self.vec));
+                unsafe { *self.out = Some(mem::take(&mut self.vec)); }
                 Ok(())
             }
         }

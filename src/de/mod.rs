@@ -237,6 +237,11 @@ pub trait Deserialize: Sized {
 ///
 /// [Refer to the module documentation for examples.][crate::de]
 pub trait Visitor {
+    #[doc(hidden)]
+    fn seq_in_place<'a>(&'a mut self, _arena: &mut Arena) -> Result<SeqState<'a>> {
+        self.seq().map(SeqState::Box)
+    }
+
     fn null(&mut self) -> Result<()> {
         Err(Error)
     }

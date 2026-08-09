@@ -1,5 +1,5 @@
 use self::Event::*;
-use crate::de::{Deserialize, Map, MapState, Seq, Visitor};
+use crate::de::{Deserialize, Map, MapState, Seq, SeqState, Visitor};
 use crate::error::{Error, Result};
 use crate::ptr::NonuniqueBox;
 use alloc::vec::Vec;
@@ -49,6 +49,10 @@ enum Layer<'a> {
     Map(NonuniqueBox<dyn Map + 'a>),
     MapRef {
         ptr: NonNull<dyn Map + 'a>,
+        mark: crate::de::Mark,
+    },
+    SeqRef {
+        ptr: NonNull<dyn Seq + 'a>,
         mark: crate::de::Mark,
     },
 }
@@ -101,8 +105,11 @@ fn from_str_impl(j: &str, visitor: &mut dyn Visitor) -> Result<()> {
                 None
             }
             SeqStart => {
-                let seq = visitor_mut.seq()?;
-                Some(Layer::Seq(NonuniqueBox::from(seq)))
+                let mark = de.arena.mark();
+                match visitor_mut.seq_in_place(&mut de.arena)? {
+                    SeqState::Box(seq) => Some(Layer::Seq(NonuniqueBox::from(seq))),
+                    SeqState::Ref(seq) => Some(Layer::SeqRef { ptr: seq, mark }),
+                }
             }
             MapStart => {
                 let mark = de.arena.mark();
@@ -139,6 +146,10 @@ fn from_str_impl(j: &str, visitor: &mut dyn Visitor) -> Result<()> {
                     de.bump();
                     match &mut layer {
                         Layer::Seq(seq) if close == b']' => seq.finish()?,
+                        Layer::SeqRef { ptr, mark } if close == b']' => {
+                            unsafe { ptr.as_mut().finish()? };
+                            de.arena.rewind(*mark);
+                        }
                         Layer::Map(map) if close == b'}' => map.finish()?,
                         Layer::MapRef { ptr, mark } if close == b'}' => {
                             unsafe { ptr.as_mut().finish()? };
@@ -170,6 +181,14 @@ fn from_str_impl(j: &str, visitor: &mut dyn Visitor) -> Result<()> {
                 let next = NonNull::from(element);
                 visitor = unsafe { extend_lifetime!(next as NonNull<dyn Visitor>) };
                 de.stack.push((outer, Layer::Seq(seq)));
+            }
+            Layer::SeqRef { ptr, mark } => {
+                let mut ptr = ptr;
+                let seq = unsafe { ptr.as_mut() };
+                let element = seq.element()?;
+                let next = NonNull::from(element);
+                visitor = unsafe { extend_lifetime!(next as NonNull<dyn Visitor>) };
+                de.stack.push((outer, Layer::SeqRef { ptr, mark }));
             }
             Layer::Map(mut map) => {
                 match de.parse_whitespace() {
