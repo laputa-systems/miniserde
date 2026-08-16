@@ -7,8 +7,8 @@
 //! comparing baselines.
 
 use miniserde::{Deserialize as MiniDeserialize, Serialize as MiniSerialize};
-use rustybench::{AllocProfiler, Bencher, black_box};
 use rustybench::counter::BytesCount;
+use rustybench::{black_box, AllocProfiler, Bencher};
 use serde_derive::{Deserialize, Serialize};
 
 #[global_allocator]

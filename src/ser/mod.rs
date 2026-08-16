@@ -18,6 +18,22 @@
 //! }
 //! ```
 //!
+//! An exact JSON number can be emitted by supplying its already formatted
+//! JSON number lexeme. `RawNumber::new` validates the JSON number grammar
+//! before the value can be serialized.
+//!
+//! ```rust
+//! use miniserde::ser::{Fragment, RawNumber, Serialize};
+//!
+//! struct ExactNumber(String);
+//!
+//! impl Serialize for ExactNumber {
+//!     fn begin(&self) -> Fragment {
+//!         Fragment::Number(RawNumber::new(&self.0).unwrap())
+//!     }
+//! }
+//! ```
+//!
 //! ## Serializing a sequence
 //!
 //! ```rust
@@ -97,6 +113,82 @@ mod impls;
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
 
+/// A validated JSON number lexeme that is serialized without conversion
+/// through a floating-point representation.
+#[derive(Clone, Debug)]
+pub struct RawNumber<'a>(Cow<'a, str>);
+
+impl<'a> RawNumber<'a> {
+    /// Creates a raw number if `value` is a valid JSON number.
+    pub fn new(value: impl Into<Cow<'a, str>>) -> Option<Self> {
+        let value = value.into();
+        is_json_number(&value).then_some(Self(value))
+    }
+
+    /// Returns the exact JSON number lexeme.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Serialize for RawNumber<'_> {
+    fn begin(&self) -> Fragment<'_> {
+        Fragment::Number(self.clone())
+    }
+}
+
+fn is_json_number(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut index = 0;
+
+    if bytes.get(index) == Some(&b'-') {
+        index += 1;
+    }
+
+    match bytes.get(index) {
+        Some(b'0') => {
+            index += 1;
+            if bytes.get(index).is_some_and(u8::is_ascii_digit) {
+                return false;
+            }
+        }
+        Some(b'1'..=b'9') => {
+            index += 1;
+            while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+                index += 1;
+            }
+        }
+        _ => return false,
+    }
+
+    if bytes.get(index) == Some(&b'.') {
+        index += 1;
+        let start = index;
+        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+            index += 1;
+        }
+        if index == start {
+            return false;
+        }
+    }
+
+    if matches!(bytes.get(index), Some(b'e' | b'E')) {
+        index += 1;
+        if matches!(bytes.get(index), Some(b'+' | b'-')) {
+            index += 1;
+        }
+        let start = index;
+        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+            index += 1;
+        }
+        if index == start {
+            return false;
+        }
+    }
+
+    index == bytes.len()
+}
+
 /// One unit of output produced during serialization.
 ///
 /// [Refer to the module documentation for examples.][crate::ser]
@@ -107,6 +199,8 @@ pub enum Fragment<'a> {
     U64(u64),
     I64(i64),
     F64(f64),
+    /// An exact JSON number lexeme validated by [`RawNumber::new`].
+    Number(RawNumber<'a>),
     Seq(Box<dyn Seq + 'a>),
     Map(Box<dyn Map + 'a>),
     #[doc(hidden)]
@@ -163,11 +257,7 @@ impl<'a> SeqFn<'a> {
 #[doc(hidden)]
 pub struct MapFn<'a> {
     data: *const (),
-    next: unsafe fn(
-        *const (),
-        &'a (),
-        usize,
-    ) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
+    next: unsafe fn(*const (), &'a (), usize) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
     state: usize,
     lifetime: &'a (),
 }
@@ -176,11 +266,7 @@ impl<'a> MapFn<'a> {
     #[doc(hidden)]
     pub unsafe fn new<T>(
         data: &'a T,
-        next: unsafe fn(
-            *const (),
-            &'a (),
-            usize,
-        ) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
+        next: unsafe fn(*const (), &'a (), usize) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
     ) -> Self {
         Self {
             data: data as *const T as *const (),

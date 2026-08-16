@@ -431,7 +431,10 @@ where
                 Deserialize::begin(self.out.as_mut().unwrap()).seq()
             }
 
-            fn seq_in_place<'a>(&'a mut self, arena: &mut crate::de::Arena) -> Result<SeqState<'a>> {
+            fn seq_in_place<'a>(
+                &'a mut self,
+                arena: &mut crate::de::Arena,
+            ) -> Result<SeqState<'a>> {
                 self.out = Some(None);
                 Deserialize::begin(self.out.as_mut().unwrap()).seq_in_place(arena)
             }
@@ -474,7 +477,10 @@ where
                 }))
             }
 
-            fn seq_in_place<'a>(&'a mut self, arena: &mut crate::de::Arena) -> Result<SeqState<'a>> {
+            fn seq_in_place<'a>(
+                &'a mut self,
+                arena: &mut crate::de::Arena,
+            ) -> Result<SeqState<'a>> {
                 let builder = arena.alloc(TupleBuilder {
                     out: &mut self.out as *mut _,
                     tuple: (None, None),
@@ -505,7 +511,9 @@ where
 
             fn finish(&mut self) -> Result<()> {
                 if let (Some(a), Some(b)) = (self.tuple.0.take(), self.tuple.1.take()) {
-                    unsafe { *self.out = Some((a, b)); }
+                    unsafe {
+                        *self.out = Some((a, b));
+                    }
                     Ok(())
                 } else {
                     Err(Error)
@@ -536,7 +544,10 @@ where
                 }))
             }
 
-            fn seq_in_place<'a>(&'a mut self, arena: &mut crate::de::Arena) -> Result<SeqState<'a>> {
+            fn seq_in_place<'a>(
+                &'a mut self,
+                arena: &mut crate::de::Arena,
+            ) -> Result<SeqState<'a>> {
                 let builder = arena.alloc(VecBuilder {
                     out: &mut self.out as *mut _,
                     vec: Vec::new(),
@@ -571,7 +582,9 @@ where
 
             fn finish(&mut self) -> Result<()> {
                 self.shift();
-                unsafe { *self.out = Some(mem::take(&mut self.vec)); }
+                unsafe {
+                    *self.out = Some(mem::take(&mut self.vec));
+                }
                 Ok(())
             }
         }

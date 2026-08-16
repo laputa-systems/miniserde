@@ -1,13 +1,13 @@
 #![allow(non_camel_case_types)]
 
 #[doc(hidden)]
+pub use crate::de::{Arena, MapState, SeqState};
+#[doc(hidden)]
 pub use core::option::Option::{None, Some};
 #[doc(hidden)]
 pub use core::ptr;
 #[doc(hidden)]
 pub use core::result::Result::{Err, Ok};
-#[doc(hidden)]
-pub use crate::de::{Arena, MapState, SeqState};
 #[doc(hidden)]
 pub use core::unreachable;
 

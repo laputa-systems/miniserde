@@ -71,6 +71,7 @@ fn to_string_impl(value: &dyn Serialize) -> String {
                     out.push_str("null");
                 }
             }
+            Fragment::Number(n) => out.push_str(n.as_str()),
             Fragment::Seq(mut seq) => {
                 out.push('[');
                 // invariant: `seq` must outlive `first`

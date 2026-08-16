@@ -191,8 +191,8 @@
 //! }
 //! ```
 
-mod impls;
 mod arena;
+mod impls;
 
 use crate::error::{Error, Result};
 use alloc::boxed::Box;
