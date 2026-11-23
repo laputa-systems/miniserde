@@ -254,10 +254,12 @@ impl<'a> SeqFn<'a> {
     }
 }
 
+type MapEntry<'a> = (Cow<'a, str>, &'a dyn Serialize);
+
 #[doc(hidden)]
 pub struct MapFn<'a> {
     data: *const (),
-    next: unsafe fn(*const (), &'a (), usize) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
+    next: unsafe fn(*const (), &'a (), usize) -> Option<MapEntry<'a>>,
     state: usize,
     lifetime: &'a (),
 }
@@ -266,7 +268,7 @@ impl<'a> MapFn<'a> {
     #[doc(hidden)]
     pub unsafe fn new<T>(
         data: &'a T,
-        next: unsafe fn(*const (), &'a (), usize) -> Option<(Cow<'a, str>, &'a dyn Serialize)>,
+        next: unsafe fn(*const (), &'a (), usize) -> Option<MapEntry<'a>>,
     ) -> Self {
         Self {
             data: data as *const T as *const (),
@@ -276,7 +278,7 @@ impl<'a> MapFn<'a> {
         }
     }
 
-    pub(crate) fn next(&mut self) -> Option<(Cow<'a, str>, &'a dyn Serialize)> {
+    pub(crate) fn next(&mut self) -> Option<MapEntry<'a>> {
         let state = self.state;
         self.state += 1;
         unsafe { (self.next)(self.data, self.lifetime, state) }
