@@ -130,9 +130,9 @@
 //! configurability you can handwrite arbitrarily complicated implementations of
 //! its traits.
 //!
-//! Miniserde provides just one attribute which is `rename`, and severely
-//! restricts the kinds of on-the-fly manipulation that are possible in custom
-//! impls. If you need any of this, use Serde -- it's a great library.
+//! Miniserde supports only `#[serde(rename = "...")]` and severely restricts
+//! the kinds of on-the-fly manipulation that are possible in custom impls. If
+//! you need any of this, use Serde -- it's a great library.
 
 #![doc(html_root_url = "https://docs.rs/miniserde/0.1.46")]
 #![allow(
