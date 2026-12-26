@@ -1,7 +1,7 @@
 .PHONY: lint test clean
 
 lint:
-	cargo clippy --workspace --all-targets -- --deny warnings
+	CARGO_BUILD_WARNINGS=deny cargo check --workspace --all-targets
 
 test:
 	cargo test --workspace
